@@ -1,0 +1,1023 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Sana Özel</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Great+Vibes&family=Montserrat:wght@300;400;500;600&family=Playfair+Display:ital,wght@0,500;0,700;1,400&display=swap" rel="stylesheet">
+    
+    <!-- Three.js, OrbitControls ve GSAP CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
+
+    <style>
+        /* Temel Sıfırlama ve Mobil Optimizasyon */
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: 'Montserrat', sans-serif;
+            background: radial-gradient(circle at 50% 45%, #300050 0%, #140024 45%, #06000c 100%);
+            color: #fff;
+            touch-action: none; /* Mobilde sayfa kaymasını engeller */
+            user-select: none;
+        }
+
+        /* Arka Plan Baloncuk Canvası */
+        #bubble-canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+            pointer-events: none;
+        }
+
+        /* 3D Three.js Sahnesi */
+        #webgl-container {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 2;
+            cursor: grab;
+        }
+
+        #webgl-container:active {
+            cursor: grabbing;
+        }
+
+        /* Glassmorphism İpucu Rozetleri */
+        .glass-badge {
+            background: rgba(255, 255, 255, 0.08);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 215, 130, 0.28);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35), inset 0 0 12px rgba(255, 215, 130, 0.08);
+            transition: opacity 0.6s ease, transform 0.6s ease;
+        }
+
+        @keyframes pulseGlow {
+            0%, 100% { box-shadow: 0 0 15px rgba(255, 200, 100, 0.2), 0 8px 32px rgba(0,0,0,0.4); }
+            50% { box-shadow: 0 0 28px rgba(255, 200, 100, 0.45), 0 8px 32px rgba(0,0,0,0.4); }
+        }
+
+        .pulse-hint {
+            animation: pulseGlow 2.8s infinite ease-in-out;
+        }
+
+        /* === 3D KATLANIR KARTPOSTAL OVERLAY === */
+        #card-modal {
+            position: fixed;
+            inset: 0;
+            z-index: 50;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(8, 0, 16, 0.65);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.5s ease;
+            perspective: 1800px;
+            padding: 16px;
+        }
+
+        #card-modal.active {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        /* Kartın Genel Taşıyıcısı */
+        .card-scene {
+            position: relative;
+            width: min(88vw, 360px);
+            height: min(70vh, 480px);
+            transform-style: preserve-3d;
+            transition: transform 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+            cursor: pointer;
+        }
+
+        /* Kart açıldığında merkezlenmesi için hafif sağa kaydırma (masaüstü) */
+        @media (min-width: 768px) {
+            .card-scene.is-open {
+                transform: translateX(50%);
+            }
+        }
+
+        .card-scene:not(.is-active) {
+            transform: scale(0.3) translateY(80px);
+        }
+
+        /* Kart İç Kısmı (Sabit Sağ Kanat) */
+        .card-inside {
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(145deg, #fffdf9 0%, #f7efe2 100%);
+            border-radius: 14px;
+            box-shadow: 0 25px 60px rgba(0, 0, 0, 0.6), inset 0 0 0 1px rgba(180, 140, 80, 0.3);
+            padding: 28px 24px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            color: #2c1428;
+            overflow-y: auto;
+        }
+
+        .card-inside::before {
+            content: '';
+            position: absolute;
+            inset: 10px;
+            border: 1px solid rgba(190, 145, 70, 0.45);
+            border-radius: 9px;
+            pointer-events: none;
+        }
+
+        /* Kart Ön Kapağı (Sola Dönen Yaprak) */
+        .card-front-flap {
+            position: absolute;
+            inset: 0;
+            transform-origin: left center;
+            transform-style: preserve-3d;
+            transition: transform 1.2s cubic-bezier(0.25, 0.8, 0.25, 1);
+            z-index: 2;
+        }
+
+        .card-scene.is-open .card-front-flap {
+            transform: rotateY(-160deg);
+        }
+
+        /* Kapağın Dış Yüzü ve İç Sol Yüzü */
+        .flap-face {
+            position: absolute;
+            inset: 0;
+            backface-visibility: hidden;
+            -webkit-backface-visibility: hidden;
+            border-radius: 14px;
+            overflow: hidden;
+        }
+
+        .flap-outside {
+            background: linear-gradient(145deg, #2a0628 0%, #140214 55%, #0c0010 100%);
+            border: 1.5px solid rgba(226, 185, 105, 0.65);
+            box-shadow: 0 25px 55px rgba(0, 0, 0, 0.65), inset 0 0 35px rgba(212, 175, 55, 0.14);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 24px;
+        }
+
+        .flap-outside::after {
+            content: '';
+            position: absolute;
+            inset: 14px;
+            border: 1px solid rgba(226, 185, 105, 0.45);
+            border-radius: 8px;
+            pointer-events: none;
+        }
+
+        .flap-inside {
+            background: linear-gradient(135deg, #f3e8d8 0%, #e9dac3 100%);
+            transform: rotateY(180deg);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 24px;
+            color: #5c3a4c;
+            border: 1px solid rgba(190, 145, 70, 0.35);
+            box-shadow: inset -12px 0 28px rgba(0,0,0,0.08);
+        }
+
+        /* Tipografi */
+        .font-script { font-family: 'Great Vibes', cursive; }
+        .font-serif-luxury { font-family: 'Playfair Display', serif; }
+
+        .gold-text {
+            background: linear-gradient(135deg, #f9e29c 0%, #d4af37 50%, #aa8020 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            text-shadow: 0 2px 14px rgba(212, 175, 55, 0.25);
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Arka Plan Repulsion Physics Baloncuk Canvası -->
+    <canvas id="bubble-canvas"></canvas>
+
+    <!-- 3D Three.js WebGL Sahnesi -->
+    <div id="webgl-container"></div>
+
+    <!-- Üst Başlık ve İpucu Rozeti -->
+    <div class="fixed top-5 left-0 right-0 z-20 flex flex-col items-center pointer-events-none px-4">
+        <div id="status-badge" class="glass-badge pulse-hint px-5 py-2.5 rounded-full text-center text-xs sm:text-sm tracking-wide text-amber-100/95 font-medium">
+            ✨ Çiçeğe dokunarak açılmasını sağla
+        </div>
+    </div>
+
+    <!-- Alt Minimal Kontrol İpucu -->
+    <div class="fixed bottom-4 left-0 right-0 z-20 flex justify-center pointer-events-none px-4">
+        <div class="glass-badge px-4 py-1.5 rounded-full text-[11px] sm:text-xs text-purple-100/75 tracking-wider">
+            360° döndürmek için sürükle • Yakınlaştırmak için kaydır
+        </div>
+    </div>
+
+    <!-- 3D Katlanır Kartpostal Modalı -->
+    <div id="card-modal">
+        <!-- Kapatma Butonu -->
+        <button id="close-card-btn" class="fixed top-5 right-5 z-50 glass-badge px-4 py-2 rounded-full text-xs sm:text-sm text-amber-100 hover:bg-white/20 transition cursor-pointer flex items-center gap-2">
+            <span>✕</span> <span>Çiçeğe Dön</span>
+        </button>
+
+        <!-- Kart Açma İpucu -->
+        <div id="card-hint" class="fixed bottom-7 left-0 right-0 z-50 text-center text-xs sm:text-sm text-amber-200/90 pointer-events-none tracking-wide transition-opacity duration-500">
+            Kartı açmak için üzerine tıkla ✨
+        </div>
+
+        <div id="card-scene" class="card-scene">
+            <!-- SAĞ SABİT İÇ SAYFA (Asıl Mesaj) -->
+            <div class="card-inside">
+                <div class="text-center mt-2">
+                    <div class="text-[10px] tracking-[0.28em] uppercase text-amber-700/80 mb-1" id="ui-card-year">2027</div>
+                    <h2 class="font-script text-4xl sm:text-5xl text-rose-900 mb-3" id="ui-card-title">Sevgilim,</h2>
+                    <div class="w-16 h-px bg-gradient-to-r from-transparent via-amber-500 to-transparent mx-auto"></div>
+                </div>
+
+                <p id="ui-card-message" class="font-serif-luxury text-sm sm:text-[15px] leading-relaxed text-center text-stone-700 my-auto px-2 italic">
+                    Dünyanın en güzel kızı...
+                </p>
+
+                <div class="text-center mb-1">
+                    <div class="font-script text-2xl sm:text-3xl text-rose-800" id="ui-card-signature">Seni çok seviyorum ❤️</div>
+                </div>
+            </div>
+
+            <!-- SOLA AÇILAN ÖN KAPAK -->
+            <div class="card-front-flap">
+                <!-- Kapağın Dış Yüzü -->
+                <div class="flap-face flap-outside">
+                    <!-- Minimal Kar Tanesi SVG -->
+                    <svg class="w-12 h-12 mb-4 opacity-90" viewBox="0 0 64 64" fill="none" stroke="#e5c158" stroke-width="1.5" stroke-linecap="round">
+                        <line x1="32" y1="6" x2="32" y2="58"/>
+                        <line x1="6" y1="32" x2="58" y2="32"/>
+                        <line x1="13.6" y1="13.6" x2="50.4" y2="50.4"/>
+                        <line x1="50.4" y1="13.6" x2="13.6" y2="50.4"/>
+                        <circle cx="32" cy="32" r="5" fill="#e5c158" fill-opacity="0.25"/>
+                        <path d="M26 12L32 18L38 12M26 52L32 46L38 52M12 26L18 32L12 38M52 26L46 32L52 38"/>
+                    </svg>
+                    <div class="font-serif-luxury text-5xl sm:text-6xl font-bold gold-text tracking-widest mb-2">2027</div>
+                    <div class="w-20 h-px bg-gradient-to-r from-transparent via-amber-400/70 to-transparent my-3"></div>
+                    <div class="text-xs sm:text-sm tracking-[0.25em] uppercase text-amber-200/85 font-light">Mutlu Yıllar</div>
+                    <div class="mt-8 text-[10px] tracking-[0.2em] uppercase text-purple-200/50">Sana Özel Bir Not</div>
+                </div>
+
+                <!-- Kapağın İç Sol Yüzü -->
+                <div class="flap-face flap-inside">
+                    <div class="text-rose-900/20 text-7xl font-serif-luxury mb-2">❦</div>
+                    <p class="font-script text-3xl text-rose-900/80 text-center">Dünyanın en güzel<br>kızına...</p>
+                    <div class="mt-4 text-xs tracking-widest uppercase text-amber-800/55">♥ 2027 ♥</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * =================================================================
+         *  GELİŞTİRİCİ AYARLARI (CONFIG)
+         *  Buradaki değerleri değiştirerek siteyi saniyeler içinde özelleştirebilirsin!
+         * =================================================================
+         */
+        const CONFIG = {
+            // Renk Paleti
+            colors: {
+                petalInner: 0x6b001c,      // İç yaprak kadife bordo rengi
+                petalOuter: 0x99002e,      // Dış yaprak koyu kırmızı rengi
+                stemGreen: 0x1b4d2b,       // Gül sapı ve yaprak yeşili
+                rimPurple: 0xa855f7,       // Mor kenar ışığı (rim light)
+                rimTeal: 0x2dd4bf,         // Turkuaz vurgu ışığı
+                cardGold: 0xe5c158,        // 3D gizli kart altın detayları
+                cardBody: 0x260626         // 3D gizli kart gövdesi
+            },
+
+            // 3D Gül Ayarları
+            rose: {
+                petalCount: 28,            // Toplam katmanlı yaprak sayısı
+                bloomDuration: 1.8,        // Her bir yaprağın açılma süresi (saniye)
+                bloomStagger: 0.06,        // Dıştan içe yaprakların açılma gecikmesi
+                bloomEase: "elastic.out(0.8, 0.55)" // Yaylanma efekti
+            },
+
+            // Arka Plan Baloncuk Fiziği
+            // Sim Dökülmüş Gibi Parçacık Sistemi ve İsim Yazısı
+            particles: {
+                desktopCount: 2200,        // PC'de toplam sim adedi
+                mobileCount: 1050,         // Mobilde FPS dostu sim adedi
+                minSize: 0.8,              // Minimum sim boyutu (px)
+                maxSize: 2.2,              // Maksimum sim boyutu (px)
+                repulsionRadius: 115,      // Fare/parmak itme etki alanı (px)
+                repulsionForce: 1.15,      // Savrulma / itme kuvveti
+                springFactor: 0.045,       // "Yaren" yazısına toplanma hızı
+                damping: 0.86,             // Hareket sönümleme (yumuşaklık)
+                targetText: "Yaren",       // Kart açılınca yazılacak isim
+                palette: [                 // Sim renkleri (Altın, şampanya, mor, turkuaz, beyaz)
+                    '255, 224, 130',       // Altın sarısı
+                    '255, 240, 200',       // Şampanya
+                    '205, 140, 255',       // Mor-eflatun
+                    '110, 235, 225',       // Hafif turkuaz
+                    '255, 255, 255'        // Saf beyaz parıltı
+                ]
+            },
+
+            // Kart İçeriği ve Romantik Mesaj
+            card: {
+                year: "2027",
+                title: "Hayatımın En Güzel Tesadüfü,",
+                message: "İlk yılbaşımız ve ne yazık ki aramızda mesafeler var. Ama bilmeni isterim ki ekranların arkasından bile gülüşün günümü aydınlatmaya yetiyor. 2027'de tek bir dileğim var oda daha az mesafe. Sana çok çok sarılmak ve hep birlikte olmak isterim. Bu yılı seninle geçirmek için sabırsızlanıyorum. Mutlu yıllar bitanem!",
+                signature: "Seni Çok Seviyorum ❤️"
+            }
+        };
+
+        // CONFIG içindeki metinleri HTML arayüzüne aktar
+        document.getElementById('ui-card-year').textContent = CONFIG.card.year;
+        document.getElementById('ui-card-title').textContent = CONFIG.card.title;
+        document.getElementById('ui-card-message').textContent = CONFIG.card.message;
+        document.getElementById('ui-card-signature').textContent = CONFIG.card.signature;
+
+        /**
+         * =================================================================
+         *  1. SİM DÖKÜLMÜŞ GİBİ PARÇACIK SİSTEMİ & "YAREN" MORPH
+         * =================================================================
+         */
+        const bubbleCanvas = document.getElementById('bubble-canvas');
+        const bCtx = bubbleCanvas.getContext('2d');
+        let particles = [];
+        let hasCardOpenedOnce = false;
+        let textTargets = [];
+        const pointer = { x: -999, y: -999, active: false };
+
+        function getParticleCount() {
+            return window.innerWidth < 768 ? CONFIG.particles.mobileCount : CONFIG.particles.desktopCount;
+        }
+
+        function resizeBubbleCanvas() {
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            bubbleCanvas.width = window.innerWidth * dpr;
+            bubbleCanvas.height = window.innerHeight * dpr;
+            bubbleCanvas.style.width = window.innerWidth + 'px';
+            bubbleCanvas.style.height = window.innerHeight + 'px';
+            bCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+            if (hasCardOpenedOnce) {
+                sampleTextTargets(CONFIG.particles.targetText);
+                assignTargetsToParticles();
+            }
+        }
+
+        /**
+         * Gizli (offscreen) canvas üzerinden "Yaren" yazısının piksel koordinatlarını örnekler
+         */
+        function sampleTextTargets(text) {
+            const w = window.innerWidth;
+            const h = window.innerHeight;
+            const off = document.createElement('canvas');
+            off.width = w;
+            off.height = h;
+            const oCtx = off.getContext('2d');
+
+            // Ekran boyutuna göre zarif ve çok daha okunabilir kalın fontu otomatik ölçekle
+            const fontSize = Math.min(w * 0.19, h * 0.18, 155);
+            oCtx.fillStyle = '#ffffff';
+            oCtx.textAlign = 'center';
+            oCtx.textBaseline = 'middle';
+            oCtx.font = `700 ${fontSize}px 'Playfair Display', 'Montserrat', sans-serif`;
+            // Yazıyı gülün üst kısmına (ekranın üst %20'sine) yerleştir ki gül kapatmasın
+            oCtx.fillText(text, w / 2, h * 0.20);
+
+            const imgData = oCtx.getImageData(0, 0, w, h).data;
+            textTargets = [];
+
+            // Mobil/PC performansına göre daha net ve sık örnekleme adımı
+            const step = w < 768 ? 3 : 4;
+            for (let y = 0; y < h; y += step) {
+                for (let x = 0; x < w; x += step) {
+                    const alpha = imgData[(y * w + x) * 4 + 3];
+                    if (alpha > 128) {
+                        textTargets.push({ x, y });
+                    }
+                }
+            }
+        }
+
+        function assignTargetsToParticles() {
+            if (textTargets.length === 0) return;
+            for (let i = 0; i < particles.length; i++) {
+                const p = particles[i];
+                const t = textTargets[i % textTargets.length];
+                // Harflerin daha keskin ve net okunması için dağılımı sıkılaştır
+                p.tx = t.x + (Math.random() - 0.5) * 1.8;
+                p.ty = t.y + (Math.random() - 0.5) * 1.8;
+                // Ekstra simlerin %10'u arka planda yıldız gibi süzülmeye devam etsin
+                p.isBackgroundDust = (i % 10 === 0);
+            }
+        }
+
+        function assignTargetsToParticles() {
+            if (textTargets.length === 0) return;
+            for (let i = 0; i < particles.length; i++) {
+                const p = particles[i];
+                const t = textTargets[i % textTargets.length];
+                // Harflerin simli ve doğal görünmesi için çok hafif rastgele dağılım
+                p.tx = t.x + (Math.random() - 0.5) * 3.5;
+                p.ty = t.y + (Math.random() - 0.5) * 3.5;
+                // Ekstra simlerin %12'si arka planda yıldız gibi süzülmeye devam etsin
+                p.isBackgroundDust = (i % 8 === 0);
+            }
+        }
+
+        function initParticles() {
+            particles = [];
+            const count = getParticleCount();
+            const w = window.innerWidth;
+            const h = window.innerHeight;
+
+            for (let i = 0; i < count; i++) {
+                const size = CONFIG.particles.minSize + Math.random() * (CONFIG.particles.maxSize - CONFIG.particles.minSize);
+                const rgb = CONFIG.particles.palette[Math.floor(Math.random() * CONFIG.particles.palette.length)];
+                const baseVx = (Math.random() - 0.5) * 0.32;
+                const baseVy = -Math.random() * 0.38 - 0.08;
+
+                particles.push({
+                    x: Math.random() * w,
+                    y: Math.random() * h,
+                    tx: 0,
+                    ty: 0,
+                    vx: baseVx,
+                    vy: baseVy,
+                    baseVx,
+                    baseVy,
+                    size,
+                    rgb,
+                    alpha: Math.random() * 0.65 + 0.25,
+                    twinkleSpeed: Math.random() * 0.045 + 0.015,
+                    twinklePhase: Math.random() * Math.PI * 2,
+                    isBackgroundDust: false
+                });
+            }
+
+            if (hasCardOpenedOnce) {
+                sampleTextTargets(CONFIG.particles.targetText);
+                assignTargetsToParticles();
+            }
+        }
+
+        function updateParticles() {
+            const w = window.innerWidth;
+            const h = window.innerHeight;
+            bCtx.clearRect(0, 0, w, h);
+
+            for (let i = 0; i < particles.length; i++) {
+                const p = particles[i];
+
+                // Kart açıldıysa hedef İsim koordinatlarına doğru spring çekimi uygula
+                if (hasCardOpenedOnce && !p.isBackgroundDust) {
+                    const ax = (p.tx - p.x) * CONFIG.particles.springFactor;
+                    const ay = (p.ty - p.y) * CONFIG.particles.springFactor;
+                    p.vx = (p.vx + ax) * CONFIG.particles.damping;
+                    p.vy = (p.vy + ay) * CONFIG.particles.damping;
+                } else {
+                    // Serbest sim süzülmesi
+                    p.vx += (p.baseVx - p.vx) * 0.03;
+                    p.vy += (p.baseVy - p.vy) * 0.03;
+                }
+
+                // Fare/parmak yaklaştığında fiziksel itme (Repulsion)
+                if (pointer.active) {
+                    const dx = p.x - pointer.x;
+                    const dy = p.y - pointer.y;
+                    const dist = Math.hypot(dx, dy);
+
+                    if (dist < CONFIG.particles.repulsionRadius && dist > 0) {
+                        const force = (1 - dist / CONFIG.particles.repulsionRadius) * CONFIG.particles.repulsionForce;
+                        p.vx += (dx / dist) * force * 3.8;
+                        p.vy += (dy / dist) * force * 3.8;
+                    }
+                }
+
+                p.x += p.vx;
+                p.y += p.vy;
+
+                // Serbest süzülen simler ekran dışına çıkınca geri gelsin
+                if (!hasCardOpenedOnce || p.isBackgroundDust) {
+                    if (p.y + p.size < 0) p.y = h + p.size;
+                    if (p.x + p.size < 0) p.x = w + p.size;
+                    if (p.x - p.size > w) p.x = -p.size;
+                }
+
+                // Twinkle / Shimmer (Sim parlama efekti)
+                p.twinklePhase += p.twinkleSpeed;
+                const shimmer = 0.55 + Math.sin(p.twinklePhase) * 0.45;
+                const finalAlpha = Math.min(1, p.alpha * shimmer + (hasCardOpenedOnce && !p.isBackgroundDust ? 0.25 : 0));
+
+                bCtx.fillStyle = `rgba(${p.rgb}, ${finalAlpha.toFixed(3)})`;
+                bCtx.beginPath();
+                bCtx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+                bCtx.fill();
+            }
+        }
+
+        // Fare ve dokunmatik olaylarını sim fiziğine bağla
+        window.addEventListener('pointermove', (e) => {
+            pointer.x = e.clientX;
+            pointer.y = e.clientY;
+            pointer.active = true;
+        });
+        window.addEventListener('pointerdown', (e) => {
+            pointer.x = e.clientX;
+            pointer.y = e.clientY;
+            pointer.active = true;
+        });
+        window.addEventListener('pointerleave', () => { pointer.active = false; });
+        window.addEventListener('pointerup', () => {
+            // Mobilde dokunma bittiğinde parçacıkların hızla geri toplanabilmesi için
+            if (window.matchMedia('(pointer: coarse)').matches) {
+                setTimeout(() => { pointer.active = false; }, 180);
+            }
+        });
+
+        /**
+         * =================================================================
+         *  2. THREE.JS 3D SAHNE, IŞIKLAR VE KONTROLLER
+         * =================================================================
+         */
+        let scene, camera, renderer, controls;
+        let roseGroup, petalsData = [], hiddenCardGroup;
+        let isRoseBloomed = false;
+        const raycaster = new THREE.Raycaster();
+        const mouse = new THREE.Vector2();
+        let pointerDownPos = { x: 0, y: 0 };
+
+        function initThree() {
+            const container = document.getElementById('webgl-container');
+
+            scene = new THREE.Scene();
+
+            // Kamera Kurulumu
+            camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+            camera.position.set(0, 2.2, 7.2);
+
+            // Renderer Kurulumu (Mobil FPS optimizasyonu: max pixelRatio 2)
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.2;
+            container.appendChild(renderer.domElement);
+
+            // OrbitControls (Özgür 360° Döndürme)
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.06;
+            controls.enablePan = false;
+            controls.minDistance = 3.5;
+            controls.maxDistance = 12;
+            controls.target.set(0, 0.3, 0);
+
+            // Sinematik Romantik Işıklandırma
+            const ambientLight = new THREE.AmbientLight(0xffe6f0, 0.55);
+            scene.add(ambientLight);
+
+            // Ana Sıcak Işık
+            const keyLight = new THREE.DirectionalLight(0xffdfba, 1.8);
+            keyLight.position.set(4, 7, 5);
+            keyLight.castShadow = true;
+            scene.add(keyLight);
+
+            // Mor Kenar Işığı (Rim Light)
+            const rimLightPurple = new THREE.PointLight(CONFIG.colors.rimPurple, 2.8, 18);
+            rimLightPurple.position.set(-5, 3, -4);
+            scene.add(rimLightPurple);
+
+            // Turkuaz Karşı Vurgu Işığı
+            const rimLightTeal = new THREE.PointLight(CONFIG.colors.rimTeal, 1.6, 15);
+            rimLightTeal.position.set(5, -1, -3);
+            scene.add(rimLightTeal);
+
+            // Gülün Merkezine Hafif Sıcak Parlama
+            const coreLight = new THREE.PointLight(0xff5588, 0.8, 6);
+            coreLight.position.set(0, 1.2, 0.8);
+            scene.add(coreLight);
+
+            // 3D Gül ve Gizli Kartı Oluştur
+            createProceduralRose();
+            createHidden3DCard();
+
+            // Tıklama ve Dokunma Dinleyicileri (Sürükleme vs Tıklama ayrımı için)
+            renderer.domElement.addEventListener('pointerdown', (e) => {
+                pointerDownPos.x = e.clientX;
+                pointerDownPos.y = e.clientY;
+            });
+
+            renderer.domElement.addEventListener('pointerup', (e) => {
+                const moveDist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+                if (moveDist < 8) { // Sadece tıklama/dokunma ise çalıştır
+                    handleSceneClick(e.clientX, e.clientY);
+                }
+            });
+        }
+
+        /**
+         * Prosedürel (Matematiksel) Kavisli Gül Yaprağı Geometrisi Üretici
+         */
+        function createPetalGeometry(width, height, cupDepth, curlBack) {
+            const geom = new THREE.PlaneGeometry(width, height, 14, 16);
+            const pos = geom.attributes.position;
+
+            for (let i = 0; i < pos.count; i++) {
+                let x = pos.getX(i);
+                let y = pos.getY(i);
+
+                // Y koordinatını 0 (taban) ile 1 (uç) arasına normalize et
+                const v = (y + height / 2) / height;
+                const u = x / (width / 2); // -1 ile 1 arası
+
+                // Yaprak silüeti: tabanda dar, üstte yuvarlak ve geniş
+                const shapeScale = Math.sin(v * Math.PI * 0.88) * 1.15;
+                x *= Math.max(0.22, shapeScale);
+
+                // Çanak kıvrımı (ortası içe çökük)
+                const cup = (1 - u * u) * -cupDepth * Math.sin(v * Math.PI);
+
+                // Uç kısmın zarifçe geriye doğru kıvrılması
+                const curl = Math.pow(Math.max(0, v - 0.52), 2.1) * curlBack;
+
+                // Tabanı pivot noktasına (y = 0) sabitle
+                pos.setXYZ(i, x, v * height, cup + curl);
+            }
+
+            geom.computeVertexNormals();
+            return geom;
+        }
+
+        /**
+         * 3D Gül, Sap ve Yeşil Yaprakları İnşa Et
+         */
+        function createProceduralRose() {
+            roseGroup = new THREE.Group();
+            roseGroup.position.set(0, 0.3, 0);
+            scene.add(roseGroup);
+
+            // Kadife görünümlü materyaller
+            const innerMat = new THREE.MeshStandardMaterial({
+                color: CONFIG.colors.petalInner,
+                roughness: 0.62,
+                metalness: 0.12,
+                side: THREE.DoubleSide
+            });
+
+            const outerMat = new THREE.MeshStandardMaterial({
+                color: CONFIG.colors.petalOuter,
+                roughness: 0.58,
+                metalness: 0.15,
+                side: THREE.DoubleSide
+            });
+
+            // Altın açı (Fibonacci sarmalı) ile organik yaprak yerleşimi
+            const goldenAngle = 2.39996;
+            const total = CONFIG.rose.petalCount;
+
+            for (let i = 0; i < total; i++) {
+                const t = i / (total - 1); // 0 = en iç, 1 = en dış
+
+                const width = 0.55 + t * 1.15;
+                const height = 0.85 + t * 0.95;
+                const cupDepth = 0.25 + (1 - t) * 0.22;
+                const curlBack = 0.25 + t * 1.05;
+
+                const petalGeo = createPetalGeometry(width, height, cupDepth, curlBack);
+                const petalMesh = new THREE.Mesh(petalGeo, i < total * 0.45 ? innerMat : outerMat);
+                petalMesh.castShadow = true;
+                petalMesh.receiveShadow = true;
+
+                // Pivot grubu: Yaprağın açılma dönüşü tam tabanından olsun
+                const pivot = new THREE.Group();
+                const angle = i * goldenAngle;
+                const radius = 0.08 + t * 0.28;
+
+                pivot.position.set(Math.cos(angle) * radius, t * -0.18 + 0.5, Math.sin(angle) * radius);
+                pivot.rotation.y = -angle + Math.PI / 2;
+
+                // Başlangıçta kapalı tomurcuk açısı (içe dönük)
+                const closedTilt = -0.18 + t * 0.26;
+                // Açıldığında alacağı zarif açı (dışa doğru açılmış)
+                const openTilt = 0.18 + t * 1.18;
+
+                petalMesh.rotation.x = closedTilt;
+                pivot.add(petalMesh);
+                roseGroup.add(pivot);
+
+                petalsData.push({
+                    mesh: petalMesh,
+                    closedTilt,
+                    openTilt,
+                    layer: t // Dıştan içe animasyon sırası için
+                });
+            }
+
+            // Çiçek Çanağı (Sepals / Yeşil Taban)
+            const stemMat = new THREE.MeshStandardMaterial({
+                color: CONFIG.colors.stemGreen,
+                roughness: 0.65,
+                metalness: 0.08,
+                side: THREE.DoubleSide
+            });
+
+            const calyxGeo = new THREE.ConeGeometry(0.42, 0.55, 12);
+            const calyx = new THREE.Mesh(calyxGeo, stemMat);
+            calyx.rotation.x = Math.PI;
+            calyx.position.y = 0.18;
+            roseGroup.add(calyx);
+
+            // Hafif Kavisli Yeşil Sap
+            const stemCurve = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(0, 0.1, 0),
+                new THREE.Vector3(0.06, -0.9, 0.02),
+                new THREE.Vector3(-0.08, -2.0, -0.04),
+                new THREE.Vector3(0.02, -3.1, 0)
+            ]);
+            const stemGeo = new THREE.TubeGeometry(stemCurve, 20, 0.075, 10, false);
+            const stemMesh = new THREE.Mesh(stemGeo, stemMat);
+            roseGroup.add(stemMesh);
+
+            // Sap üzerinde 3 adet yeşil yaprak
+            const leafGeo = createPetalGeometry(0.65, 1.05, 0.12, 0.35);
+            const leafConfigs = [
+                { y: -0.9, rotY: 0.4, rotZ: 1.05, scale: 0.9 },
+                { y: -1.45, rotY: -2.2, rotZ: 1.15, scale: 1.0 },
+                { y: -1.95, rotY: 1.8, rotZ: 1.0, scale: 0.78 }
+            ];
+
+            leafConfigs.forEach(cfg => {
+                const leaf = new THREE.Mesh(leafGeo, stemMat);
+                leaf.position.set(0, cfg.y, 0);
+                leaf.rotation.set(0.3, cfg.rotY, cfg.rotZ);
+                leaf.scale.setScalar(cfg.scale);
+                roseGroup.add(leaf);
+            });
+        }
+
+        /**
+         * Gülün Arkasında Gizli Duran 3D "2027" Yeni Yıl Kartı
+         */
+        function createHidden3DCard() {
+            hiddenCardGroup = new THREE.Group();
+            // Gülün arkasında (Z: -1.75) ve kullanıcı arkaya döndüğünde tam görecek şekilde
+            hiddenCardGroup.position.set(0, 0.25, -1.75);
+            hiddenCardGroup.rotation.y = Math.PI; // Arkadan bakıldığında düz görünür
+            hiddenCardGroup.rotation.x = -0.12;
+            scene.add(hiddenCardGroup);
+
+            // Kart Ön Yüzü için Altın Yaldızlı Canvas Texture
+            const c = document.createElement('canvas');
+            c.width = 512;
+            c.height = 700;
+            const ctx = c.getContext('2d');
+
+            // Koyu mor kadife arka plan
+            const bgGrad = ctx.createLinearGradient(0, 0, 512, 700);
+            bgGrad.addColorStop(0, '#320636');
+            bgGrad.addColorStop(0.5, '#19021c');
+            bgGrad.addColorStop(1, '#0d0010');
+            ctx.fillStyle = bgGrad;
+            ctx.fillRect(0, 0, 512, 700);
+
+            // Altın çerçeve
+            ctx.strokeStyle = '#e5c158';
+            ctx.lineWidth = 6;
+            ctx.strokeRect(28, 28, 456, 644);
+            ctx.lineWidth = 2;
+            ctx.strokeRect(42, 42, 428, 616);
+
+            // Basit Kar Tanesi Çizimi
+            ctx.save();
+            ctx.translate(256, 220);
+            ctx.strokeStyle = '#f5d77a';
+            ctx.lineWidth = 5;
+            for (let i = 0; i < 6; i++) {
+                ctx.beginPath();
+                ctx.moveTo(0, 0);
+                ctx.lineTo(0, -68);
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.moveTo(0, -42);
+                ctx.lineTo(-18, -56);
+                ctx.moveTo(0, -42);
+                ctx.lineTo(18, -56);
+                ctx.stroke();
+                ctx.rotate(Math.PI / 3);
+            }
+            ctx.restore();
+
+            // "2027" Altın Yazısı
+            ctx.fillStyle = '#f5d77a';
+            ctx.font = 'bold 104px Georgia, serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('2027', 256, 405);
+
+            // Alt Başlık
+            ctx.fillStyle = '#e8d5b5';
+            ctx.font = '28px Montserrat, sans-serif';
+            ctx.fillText('DOKUN & AÇ', 256, 480);
+
+            const frontTex = new THREE.CanvasTexture(c);
+            const cardGeo = new THREE.BoxGeometry(1.15, 1.55, 0.045);
+
+            const sideMat = new THREE.MeshStandardMaterial({ color: CONFIG.colors.cardGold, metalness: 0.85, roughness: 0.25 });
+            const backMat = new THREE.MeshStandardMaterial({ color: CONFIG.colors.cardBody, roughness: 0.5 });
+            const frontMat = new THREE.MeshStandardMaterial({
+                map: frontTex,
+                roughness: 0.35,
+                metalness: 0.25,
+                emissive: 0x3b1230,
+                emissiveIntensity: 0.45
+            });
+
+            const cardMesh = new THREE.Mesh(cardGeo, [sideMat, sideMat, sideMat, sideMat, frontMat, backMat]);
+            cardMesh.name = "hiddenCardMesh";
+            hiddenCardGroup.add(cardMesh);
+
+            // Kartın etrafında yumuşak altın ışık halkası
+            const cardGlow = new THREE.PointLight(0xffd700, 1.1, 4);
+            cardGlow.position.set(0, 0, 0.6);
+            hiddenCardGroup.add(cardGlow);
+        }
+
+        /**
+         * Gülün Açılma Animasyonu (Dıştan İçe Kademeli GSAP)
+         */
+        function bloomRose() {
+            if (isRoseBloomed) return;
+            isRoseBloomed = true;
+
+            // Yaprakları dıştan içe doğru (layer büyükten küçüğe) sırala
+            const sorted = [...petalsData].sort((a, b) => b.layer - a.layer);
+
+            sorted.forEach((p, idx) => {
+                gsap.to(p.mesh.rotation, {
+                    x: p.openTilt,
+                    duration: CONFIG.rose.bloomDuration,
+                    delay: idx * CONFIG.rose.bloomStagger,
+                    ease: CONFIG.rose.bloomEase
+                });
+            });
+
+            // İpucu rozetini güncelle
+            const badge = document.getElementById('status-badge');
+            setTimeout(() => {
+                badge.textContent = "🔄 Şimdi gülü çevirip arkasına bak...";
+            }, 900);
+        }
+
+        /**
+         * Raycaster ile Tıklama Algılama (Gül veya Gizli Kart)
+         */
+        function handleSceneClick(clientX, clientY) {
+            // Eğer kart modalı açıksa 3D sahneye tıklamayı yoksay
+            if (document.getElementById('card-modal').classList.contains('active')) return;
+
+            mouse.x = (clientX / window.innerWidth) * 2 - 1;
+            mouse.y = -(clientY / window.innerHeight) * 2 + 1;
+
+            raycaster.setFromCamera(mouse, camera);
+
+            // Önce gizli 3D karta tıklanmış mı kontrol et
+            const cardHits = raycaster.intersectObjects(hiddenCardGroup.children, true);
+            if (cardHits.length > 0 && isRoseBloomed) {
+                openCardModal();
+                return;
+            }
+
+            // Kapalı güle tıklanmış mı kontrol et
+            const roseHits = raycaster.intersectObjects(roseGroup.children, true);
+            if (roseHits.length > 0 && !isRoseBloomed) {
+                bloomRose();
+            }
+        }
+
+        /**
+         * =================================================================
+         *  3. HTML/CSS 3D KARTPOSTAL ETKİLEŞİMİ
+         * =================================================================
+         */
+        const cardModal = document.getElementById('card-modal');
+        const cardScene = document.getElementById('card-scene');
+        const cardHint = document.getElementById('card-hint');
+        const closeCardBtn = document.getElementById('close-card-btn');
+        let isCardOpen = false;
+
+        function openCardModal() {
+            cardModal.classList.add('active');
+            setTimeout(() => {
+                cardScene.classList.add('is-active');
+            }, 50);
+        }
+
+        function closeCardModal() {
+            isCardOpen = false;
+            cardScene.classList.remove('is-open');
+            cardScene.classList.remove('is-active');
+            cardHint.style.opacity = '1';
+            setTimeout(() => {
+                cardModal.classList.remove('active');
+            }, 350);
+        }
+
+        // Büyüyen karta tıklayınca kapağı -160 derece sola aç / kapat
+        cardScene.addEventListener('click', () => {
+            isCardOpen = !isCardOpen;
+            cardScene.classList.toggle('is-open', isCardOpen);
+            cardHint.style.opacity = isCardOpen ? '0' : '1';
+
+            // Kart ilk kez açıldığında arka plandaki simler "Yaren" yazsın!
+            if (isCardOpen && !hasCardOpenedOnce) {
+                hasCardOpenedOnce = true;
+                sampleTextTargets(CONFIG.particles.targetText);
+                assignTargetsToParticles();
+            }
+        });
+
+        closeCardBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            closeCardModal();
+        });
+
+        /**
+         * =================================================================
+         *  4. ANA ANİMASYON DÖNGÜSÜ VE BOYUTLANDIRMA
+         * =================================================================
+         */
+        let clock = new THREE.Clock();
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const elapsed = clock.getElapsedTime();
+
+            // Arka plan sim parçacıklarını güncelle
+            updateParticles();
+
+            // Gülün havada çok zarifçe nefes alması / süzülmesi
+            if (roseGroup) {
+                roseGroup.position.y = 0.3 + Math.sin(elapsed * 1.1) * 0.08;
+            }
+
+            // Gizli kartın hafif süzülmesi
+            if (hiddenCardGroup) {
+                hiddenCardGroup.position.y = 0.25 + Math.cos(elapsed * 1.3) * 0.07;
+            }
+
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        function onWindowResize() {
+            resizeBubbleCanvas();
+            if (camera && renderer) {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            }
+        }
+
+        window.addEventListener('resize', onWindowResize);
+
+        // Sayfa yüklendiğinde başlat
+        window.onload = function () {
+            resizeBubbleCanvas();
+            initParticles();
+            initThree();
+            animate();
+        };
+    </script>
+</body>
+</html>
